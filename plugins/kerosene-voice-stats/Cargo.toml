@@ -1,0 +1,11 @@
+[package]
+name              = "kerosene-voice-stats"
+version           = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = [ "cdylib" ]
+
+[dependencies]
+kerosene-sdk = { workspace = true }
