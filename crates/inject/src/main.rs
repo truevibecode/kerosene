@@ -1254,19 +1254,30 @@ mod windows {
          return Ok(());
       }
       let expected = source.crc;
+      if dll.is_file()
+         && fs::read(dll).is_ok_and(|bytes| is_loader(&bytes, expected))
+      {
+         let _ = fs::write(stamp, version);
+         return Ok(());
+      }
       // Per process, so a second launch mid-download writes its own file.
       let fresh = home.join(format!("kerosene.dll.{}.new", std::process::id()));
       // Discord waits on this download. With a DLL to fall back on, a slow one
       // gives up sooner; a first install has nothing else, so it keeps trying.
       let attempts = if dll.is_file() { 1 } else { 3 };
+      let timeout = if dll.is_file() {
+         Duration::from_secs(15)
+      } else {
+         Duration::from_secs(60)
+      };
       let url = &source.url;
-      let mut downloaded = crate::http::download(url, &fresh, Duration::from_secs(60));
+      let mut downloaded = crate::http::download(url, &fresh, timeout);
       for _ in 1..attempts {
          if downloaded.is_ok() {
             break;
          }
          thread::sleep(Duration::from_secs(2));
-         downloaded = crate::http::download(url, &fresh, Duration::from_secs(60));
+         downloaded = crate::http::download(url, &fresh, timeout);
       }
       if let Err(err) = downloaded {
          let _ = fs::remove_file(&fresh);
@@ -1295,10 +1306,8 @@ mod windows {
    /// Whether `bytes` are a PE image with CRC-32 `expected`, carrying the
    /// version marker every loader is built with (`crates/runtime/src/update.rs`).
    fn is_loader(bytes: &[u8], expected: u32) -> bool {
-      is_launcher(bytes, expected)
-         && bytes
-            .windows(16)
-            .any(|window| window == b"kerosene-version:")
+      const MARKER: &[u8] = b"kerosene-version:";
+      is_launcher(bytes, expected) && bytes.windows(MARKER.len()).any(|window| window == MARKER)
    }
 
    /// `"loader": "<version>"` from `version.json`.
