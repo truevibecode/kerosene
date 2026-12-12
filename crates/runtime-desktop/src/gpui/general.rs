@@ -32,29 +32,12 @@ use super::{
 };
 
 pub(super) fn render_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
-   root = b.push_div(root, b.section_header("Appearance", None));
-   root = b.push_div(root, appearance_card(b));
    root = b.push_div(root, b.section_header("Developer", None));
    root = b.push_div(root, developer_card(b));
    root = b.push_div(root, b.section_header("Startup", None));
    root = b.push_div(root, startup_card(b));
    root = b.push_div(root, b.section_header("Repository", None));
    b.push_div(root, repo_card(b))
-}
-
-/// Kerosene glass surface switch for all Settings pages.
-fn appearance_card(b: &Builder) -> RawDiv {
-   let card = b.card(10.0, 16.0, 14.0, 0.14);
-   b.push_div(
-      card,
-      b.switch_row(
-         "kerosene-settings-glass",
-         "Liquid Glass Settings",
-         Some("See-through frosted glass across all Discord settings pages."),
-         crate::gpui_theme::settings_glass(),
-         Action::ToggleSettingsGlass,
-      ),
-   )
 }
 
 /// The Updater tab: Kerosene/plugin updates, Discord build management, and GitHub links.

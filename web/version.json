@@ -1,7 +1,7 @@
 {
-  "loader": "2026.12.11.0846-4980175",
+  "loader": "2026.12.12.1504-695aa18",
   "loader_crcs": {
-    "kerosene-windows-x86_64.dll": 3684727793
+    "kerosene-windows-x86_64.dll": 3025183447
   },
   "launcher_crcs": {
     "kerosene-windows-x86_64.exe": 2012736377
@@ -34,7 +34,7 @@
     "hide-composer-buttons": 1287652974,
     "kerosene-fast-delete": 203402017,
     "kerosene-friend-request": 1794742233,
-    "kerosene-owner-crown": 325047811,
+    "kerosene-owner-crown": 1611578802,
     "kerosene-ping-toast": 2691577006,
     "kerosene-purge": 297048019,
     "kerosene-repeat-messages": 3927674747,

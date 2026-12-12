@@ -28,15 +28,6 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
 }
 
 #[must_use]
-pub fn settings_glass() -> bool {
-   radius::settings_glass()
-}
-
-pub fn set_settings_glass(on: bool) {
-   radius::set_settings_glass(on);
-}
-
-#[must_use]
 pub fn is_supported() -> bool {
    crate::mana_theme::is_supported()
 }

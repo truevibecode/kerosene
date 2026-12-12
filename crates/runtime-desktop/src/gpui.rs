@@ -509,7 +509,6 @@ enum Action {
    OpenPlugin(String),
    ToggleStaff,
    ToggleDeveloperMode,
-   ToggleSettingsGlass,
    SetStartupSetting(fn(&mut crate::config::LauncherConfig, bool)),
    /// The Prerelease Channel switch, which `channel_gate` may hold back.
    SetPrerelease,
@@ -712,10 +711,6 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::OpenPlugin(name) => plugin_page::open(&name, window, app),
          Action::ReloadAll => phoenix_runtime::reload_all(),
          Action::SetAllPlugins(on) => set_all_plugins(on),
-         Action::ToggleSettingsGlass => {
-            crate::gpui_theme::set_settings_glass(!crate::gpui_theme::settings_glass());
-            crate::settings::refresh();
-         },
          Action::OpenDevTools => phoenix_ui_desktop::open_devtools(),
          Action::OpenGitHub => {
             if let Err(err) = phoenix_ui_desktop::open_url(chrome::REPO_URL) {

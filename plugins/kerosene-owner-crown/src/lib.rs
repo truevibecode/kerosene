@@ -15,6 +15,10 @@ use kerosene::plugin::{
       sleep,
    },
    json::Value,
+   log::{
+      Level,
+      write,
+   },
    stores::{
       Cell,
       sql,
@@ -105,6 +109,14 @@ async fn load_owners() {
          }
       }
    });
+   // DIAGNOSTIC (temporary): owners/poll/render visibility for the missing crown.
+   write(
+      Level::Info,
+      &format!(
+         "owner-crown: {} guild owners loaded",
+         STATE.with_borrow(|state| state.owners.len())
+      ),
+   );
 }
 
 /// Reads the store's selected guild (the one being viewed right now).
@@ -124,7 +136,14 @@ async fn poll_current() {
       return;
    };
    let guild = value.get("guild_id").and_then(|id| id.unsigned());
-   STATE.with_borrow_mut(|state| state.current_guild = guild);
+   let previous = STATE.with_borrow_mut(|state| {
+      let previous = state.current_guild;
+      state.current_guild = guild;
+      previous
+   });
+   if previous != guild {
+      write(Level::Info, &format!("owner-crown: current guild {guild:?}"));
+   }
 }
 
 struct OwnerCrown;
@@ -188,6 +207,7 @@ impl Plugin for OwnerCrown {
       if !is_owner {
          return None;
       }
+      write(Level::Info, &format!("owner-crown: drawing for {id}"));
       Some(Rendered {
          pieces: vec![Piece {
             text:  String::new(),

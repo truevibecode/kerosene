@@ -1,9 +1,6 @@
 use std::sync::{
    OnceLock,
-   atomic::{
-      AtomicBool,
-      Ordering,
-   },
+   atomic::AtomicBool,
 };
 
 use phoenix_hook::image::Image;
@@ -21,18 +18,6 @@ static SCENE: OnceLock<SceneDraw> = OnceLock::new();
 /// Whether the renderer draw is hooked, so native libraries' draw callbacks
 /// run.
 pub static DRAW_HOOKED: AtomicBool = AtomicBool::new(false);
-/// Liquid transparent glass across all Settings pages (enabled by default).
-static SETTINGS_GLASS: AtomicBool = AtomicBool::new(true);
-
-#[must_use]
-pub fn settings_glass() -> bool {
-   SETTINGS_GLASS.load(Ordering::Acquire)
-}
-
-pub fn set_settings_glass(on: bool) {
-   SETTINGS_GLASS.store(on, Ordering::Release);
-   crate::modal::force_redraw();
-}
 
 /// Tells native libraries a draw of `renderer` starts, and that it ended when
 /// dropped.
@@ -159,150 +144,16 @@ unsafe fn scale_list(
    Some(())
 }
 
-/// Turns opaque Settings-layer surface quads into see-through liquid glass
-/// over the live Discord workspace behind them, recording every modified
-/// `[f32; 4]` in `saved` so [`GeometryGuard`] restores them when `draw` exits.
-///
-/// # Safety
-///
-/// `scene + at` must be a live `Vec<Quad>` not accessed concurrently.
-unsafe fn apply_settings_glass(
-   scene: usize,
-   at: usize,
-   saved: &mut Vec<(*mut u8, [f32; 4])>,
-) -> Option<()> {
-   // SAFETY: forwarded from caller.
-   let (cap, ptr, len) = unsafe { vec_at(scene, at)? };
-   if ptr == 0
-      || len < 8
-      || len > cap
-      || len > MAX_PRIMITIVES
-      || !ptr.is_multiple_of(std::mem::align_of::<f32>())
-   {
-      return None;
-   }
-   let byte_len = len.checked_mul(QUAD_SIZE)?;
-   let base = ptr as *mut u8;
-   // SAFETY: `ptr` holds `len` live `Quad`s of `QUAD_SIZE` bytes.
-   let items = unsafe { std::slice::from_raw_parts_mut(base, byte_len) };
-
-   // Pass 1: find viewport size and detect the Settings overlay's root quad
-   // (a second opaque full-viewport quad drawn above the Workspace root).
-   let mut max_w = 0.0_f32;
-   let mut max_h = 0.0_f32;
-   for q in items.chunks_exact(QUAD_SIZE) {
-      let [_, _, w, h] = read4(q, 8);
-      if w.is_finite() && h.is_finite() {
-         max_w = max_w.max(w);
-         max_h = max_h.max(h);
-      }
-   }
-   if max_w < 300.0 || max_h < 200.0 {
-      return None;
-   }
-   let full_w = max_w * 0.85;
-   let full_h = max_h * 0.85;
-
-   let quad_alpha = |q: &[u8]| -> f32 {
-      match u32::from_le_bytes([q[40], q[41], q[42], q[43]]) {
-         0 | 2 | 3 => read4(q, 48)[3],
-         1 => read4(q, 68)[3].max(read4(q, 88)[3]),
-         _ => 0.0,
-      }
-   };
-
-   let mut first_root: Option<u32> = None;
-   let mut settings_root: Option<u32> = None;
-   for q in items.chunks_exact(QUAD_SIZE) {
-      let [_, _, w, h] = read4(q, 8);
-      if w < full_w || h < full_h || quad_alpha(q) < 0.92 {
-         continue;
-      }
-      let order = u32::from_le_bytes([q[0], q[1], q[2], q[3]]);
-      match first_root {
-         None => first_root = Some(order),
-         Some(first) if order > first.saturating_add(4) => {
-            settings_root = Some(settings_root.map_or(order, |cur| cur.min(order)));
-         },
-         _ => {},
-      }
-   }
-   let root_order = settings_root?;
-
-   // Pass 2: convert opaque surface quads inside the Settings layer to liquid
-   // transparent glass while leaving text, icons, buttons, and switches crisp.
-   for (index, q) in items.chunks_exact_mut(QUAD_SIZE).enumerate() {
-      let order = u32::from_le_bytes([q[0], q[1], q[2], q[3]]);
-      if order < root_order {
-         continue;
-      }
-      let [_, _, w, h] = read4(q, 8);
-      if !w.is_finite() || !h.is_finite() || w < 140.0 || h < 44.0 {
-         continue;
-      }
-      let is_full = w >= full_w && h >= full_h;
-      let is_pane = w >= 200.0 && h >= 200.0;
-      let target_alpha = if is_full {
-         0.52
-      } else if is_pane {
-         0.38
-      } else {
-         0.44
-      };
-
-      let tag = u32::from_le_bytes([q[40], q[41], q[42], q[43]]);
-      let color_offsets: &[usize] = match tag {
-         0 | 2 | 3 => &[48],
-         1 => &[68, 88],
-         _ => &[],
-      };
-      let mut glassed = false;
-      for &off in color_offsets {
-         let c = read4(q, off);
-         // Only glass neutral surface backgrounds (low saturation, opaque/near-opaque).
-         if c[3] >= 0.80 && c[1] <= 0.28 {
-            let mut next = c;
-            if is_full && c[2] < 0.5 {
-               // Slightly deepen dark full-screen glass backdrop for crisp contrast.
-               next[2] = (c[2] * 0.65).min(0.08);
-            }
-            next[3] = target_alpha;
-            saved.push((base.wrapping_add(index * QUAD_SIZE + off), c));
-            write4(q, off, next);
-            glassed = true;
-         }
-      }
-
-      // Add a subtle specular glass rim on bordered cards/panels inside Settings.
-      if glassed && !is_full {
-         let bw = read4(q, 144);
-         if bw.iter().any(|&v| v > 0.0) {
-            let bc = read4(q, 112);
-            let light_bg = read4(q, 48)[2] > 0.5;
-            let rim = if light_bg {
-               [0.0, 0.0, 0.0, 0.14]
-            } else {
-               [0.0, 0.0, 1.0, 0.16]
-            };
-            saved.push((base.wrapping_add(index * QUAD_SIZE + 112), bc));
-            write4(q, 112, rim);
-         }
-      }
-   }
-   Some(())
-}
-
-/// Applies `--radius-scale` and liquid-glass Settings translucency in `scene`,
-/// returning a [`GeometryGuard`] that restores all original values on drop.
+/// Scales corner radii in `scene`'s quads and shadows when
+/// `--radius-scale` is active and not `1.0`, returning a [`GeometryGuard`]
+/// that restores the original values on drop.
 ///
 /// # Safety
 ///
 /// `scene` must be a live `&gpui::Scene` pointer not accessed concurrently.
 unsafe fn scale_scene_radii(scene: usize) -> Option<GeometryGuard> {
-   let scale = crate::mana_theme::radius_scale()
-      .filter(|&s| s.is_finite() && (s - 1.0).abs() > 0.001);
-   let glass = settings_glass();
-   if scale.is_none() && !glass {
+   let scale = crate::mana_theme::radius_scale()?;
+   if !scale.is_finite() || (scale - 1.0).abs() <= 0.001 {
       return None;
    }
    let found = SCENE.get()?;
@@ -315,14 +166,9 @@ unsafe fn scale_scene_radii(scene: usize) -> Option<GeometryGuard> {
       // SAFETY: `scene` is live for the duration of `draw`, and both
       // offsets were decoded from the renderer binary.
       unsafe {
-         if let Some(scale) = scale {
-            scale_list(scene, found.quads, &QUAD, scale, &mut guard.saved);
-            if let Some(shadows) = found.shadows {
-               scale_list(scene, shadows, &SHADOW, scale, &mut guard.saved);
-            }
-         }
-         if glass {
-            apply_settings_glass(scene, found.quads, &mut guard.saved);
+         scale_list(scene, found.quads, &QUAD, scale, &mut guard.saved);
+         if let Some(shadows) = found.shadows {
+            scale_list(scene, shadows, &SHADOW, scale, &mut guard.saved);
          }
       }
    }))
